@@ -15,7 +15,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -26,21 +26,39 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Extract AURACAM ZIP
+      - name: Find and Extract ZIP
         run: |
+          ZIP_PATH=$(find . -maxdepth 4 -type f -iname "*.zip" | head -n 1)
+
+          if [ -z "$ZIP_PATH" ]; then
+            echo "ERROR: ZIP AURACAM tidak ditemukan!"
+            find . -maxdepth 3 -type f
+            exit 1
+          fi
+
+          echo "ZIP ditemukan: $ZIP_PATH"
+
           mkdir auracam-src
-          unzip -q AURACAM-GitHub-Project.zip -d auracam-src
-          test -f auracam-src/settings.gradle.kts
-          test -f auracam-src/app/build.gradle.kts
+          unzip -q "$ZIP_PATH" -d auracam-src
 
-      - name: Build AURACAM APK
-        working-directory: auracam-src
-        run: gradle --no-daemon assembleDebug
+          PROJECT_DIR=$(find auracam-src -name settings.gradle.kts -printf '%h\n' | head -n 1)
 
-      - name: Upload AURACAM APK
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: Project Android tidak ditemukan!"
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
+      - name: Build APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle --no-daemon assembleDebug
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: AURACAM-APK
-          path: auracam-src/app/build/outputs/apk/debug/app-debug.apk
+          path: auracam-src/**/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           
