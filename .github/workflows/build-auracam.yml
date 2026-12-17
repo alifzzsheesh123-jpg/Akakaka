@@ -4,18 +4,17 @@ name: Build AURACAM APK
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -26,17 +25,13 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Find and Extract ZIP
+      - name: Extract ZIP
         run: |
-          ZIP_PATH=$(find . -maxdepth 4 -type f -iname "*.zip" | head -n 1)
-
+          ZIP_PATH=$(find . -maxdepth 5 -type f -iname "*.zip" | head -n 1)
           if [ -z "$ZIP_PATH" ]; then
-            echo "ERROR: ZIP AURACAM tidak ditemukan!"
-            find . -maxdepth 3 -type f
+            echo "ZIP tidak ditemukan"
             exit 1
           fi
-
-          echo "ZIP ditemukan: $ZIP_PATH"
 
           mkdir auracam-src
           unzip -q "$ZIP_PATH" -d auracam-src
@@ -44,11 +39,45 @@ jobs:
           PROJECT_DIR=$(find auracam-src -name settings.gradle.kts -printf '%h\n' | head -n 1)
 
           if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: Project Android tidak ditemukan!"
+            echo "Project Android tidak ditemukan"
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
+      - name: Fix Java Kotlin Compatibility
+        run: |
+          python3 - <<'PY'
+          import os
+
+          path = os.path.join(
+              os.environ["PROJECT_DIR"],
+              "app/build.gradle.kts"
+          )
+
+          with open(path, "r") as f:
+              content = f.read()
+
+          content = content.replace(
+              "android {",
+              """android {
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          """,
+              1
+          )
+
+          with open(path, "w") as f:
+              f.write(content)
+
+          print("Java dan Kotlin disamakan ke JVM 17")
+          PY
 
       - name: Build APK
         run: |
@@ -59,6 +88,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AURACAM-APK
-          path: auracam-src/**/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           
